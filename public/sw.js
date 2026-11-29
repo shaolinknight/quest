@@ -4,7 +4,7 @@
    launch; the saved copy is only used when the network is slow or gone.
    Cloud sync requests (Supabase) are never touched here; the app handles those.
    It also shows the evening reminders, which arrive even when the app is closed. */
-var CACHE = 'quest-board-5.4';
+var CACHE = 'quest-board-5.5';
 var PAGE = './';
 var EXTRAS = ['manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png'];
 
@@ -77,7 +77,15 @@ self.addEventListener('notificationclick', function (e) {
   e.notification.close();
   var url = new URL((e.notification.data && e.notification.data.url) || './', self.registration.scope).href;
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (list) {
-    for (var i = 0; i < list.length; i++) { if ('focus' in list[i]) return list[i].focus(); }
+    var go = '';
+    try { go = new URL(url).searchParams.get('go') || ''; } catch (err) { go = ''; }
+    for (var i = 0; i < list.length; i++) {
+      if ('focus' in list[i]) {
+        var c = list[i];
+        /* already open: bring it forward and tell it where to go (e.g. straight to today's step) */
+        return c.focus().then(function () { if (go) c.postMessage({ go: go }); });
+      }
+    }
     return self.clients.openWindow ? self.clients.openWindow(url) : null;
   }));
 });
