@@ -1618,6 +1618,20 @@ body.focusing{overflow:hidden;}
 .working .wk-d span:not(.chev){flex:1 1 100%;order:3;font-size:.86rem;color:var(--dim);}
 .rv-ft{margin:-10px 0 16px;font-size:.92rem;color:var(--dim);}
 .rv-ft b{color:var(--chalk);}
+/* 5.6 */
+.push-two{display:grid;grid-template-columns:1.4fr 1fr;gap:10px;}
+.push-two label{display:block;}
+/* 5.7: what's new */
+.news ul,.rel ul{margin:0;padding-left:20px;}
+.news li,.rel li{margin:0 0 8px;line-height:1.45;}
+.news .news-now{margin-bottom:10px;}
+.news .rel{margin-top:6px;}
+.rel summary{cursor:pointer;font-weight:600;padding:10px 0;min-height:44px;display:flex;align-items:center;list-style:none;}
+.rel summary::-webkit-details-marker{display:none;}
+.rel summary::after{content:'';margin-left:auto;margin-right:6px;width:8px;height:8px;border-right:2px solid var(--dim);border-bottom:2px solid var(--dim);transform:rotate(45deg);transition:transform .2s;}
+.rel[open] summary::after{transform:rotate(-135deg);}
+.rel+.rel{border-top:1px solid var(--edge-soft);}
+#news-body .rel ul{padding-bottom:6px;}
 </style>
 </head>
 <body>
@@ -1891,6 +1905,10 @@ body.focusing{overflow:hidden;}
           <div class="danger-zone"><button class="btn2 danger-btn" data-a="reset">Erase everything and start over</button></div>
           <input type="file" id="import-file" accept="application/json,.json" style="display:none;">
         </div>
+      </details>
+      <details class="sect" id="sect-news">
+        <summary>What’s new<span id="sum-news"></span></summary>
+        <div class="sect-body" id="news-body"></div>
       </details>
     </div>
     <p class="version" id="version-line"></p>
@@ -5397,12 +5415,14 @@ async function pushOn(){
     var j=sub.toJSON(),pr=pushPrefs();
     var row={endpoint:j.endpoint,user_id:Q.sb.uid,p256dh:j.keys.p256dh,auth:j.keys.auth,tz:pushTz(),
              evening:pr.evening||'21:00',weekly_on:pr.weekly!==false,evening_on:true,
-             step_on:pr.step!==false,morning:pr.morning||'08:00'};
+             step_on:pr.step!==false,morning:pr.morning||'08:00',
+             nudge_on:pr.nudge!==false,review_day:pr.rday!=null?pr.rday:0,review_time:pr.rtime||'18:00'};
     await sbRest('qb_push?on_conflict=endpoint',{method:'POST',
       headers:{'Content-Type':'application/json','Prefer':'resolution=merge-duplicates,return=minimal'},body:JSON.stringify([row])});
-    savePushPrefs({endpoint:j.endpoint,evening:row.evening,weekly:row.weekly_on,tz:row.tz,step:row.step_on,morning:row.morning});
+    savePushPrefs({endpoint:j.endpoint,evening:row.evening,weekly:row.weekly_on,tz:row.tz,step:row.step_on,morning:row.morning,
+                   nudge:row.nudge_on,rday:row.review_day,rtime:row.review_time});
     PUSH_SUB=sub;setPushMsg('');
-    toast('Reminders on: your planned step each day, and a nudge at '+timeLabel(row.evening)+' if there’s something left.');
+    toast('Reminders on: your planned step, an evening nudge at '+timeLabel(row.evening)+', and your weekly check-in.');
   }catch(e){setPushMsg(cloudErr(e));}
 }
 async function pushChange(fields,quiet){
@@ -5414,6 +5434,9 @@ async function pushChange(fields,quiet){
     if('weekly_on' in fields)pr.weekly=fields.weekly_on;
     if('step_on' in fields)pr.step=fields.step_on;
     if('morning' in fields)pr.morning=fields.morning;
+    if('nudge_on' in fields)pr.nudge=fields.nudge_on;
+    if('review_day' in fields)pr.rday=fields.review_day;
+    if('review_time' in fields)pr.rtime=fields.review_time;
     if('tz' in fields)pr.tz=fields.tz;
     savePushPrefs(pr);
     if(!quiet)toast('Saved.');
@@ -5485,10 +5508,12 @@ async function renderPushSection(){
       var stepOn=pr.step!==false;
       h='<div class="push-blk"><div class="push-h">Evening</div><p class="sub" style="margin:0 0 12px;">One nudge, only when there’s something left: closing out today or planning tomorrow. Nothing comes on days you’re already done.</p>'+
         '<div class="f"><label for="push-time">Evening reminder at</label><select id="push-time">'+opts+'</select></div>'+
-        '<div class="f"><label class="check"><input type="checkbox" id="push-weekly"'+(pr.weekly!==false?' checked':'')+'> On Sundays, include the weekly check-in</label></div></div>'+
+        '</div>'+
         '<div class="push-blk"><div class="push-h">Your step for the day</div><p class="sub" style="margin:0 0 12px;">When you plan tomorrow, you get that step the next day at the time you picked for it, or in the morning. Skipped if you’ve already logged that quest.</p>'+
         '<div class="f"><label class="check"><input type="checkbox" id="push-step"'+(stepOn?' checked':'')+'> Send me my planned step</label></div>'+
-        (stepOn?'<div class="f"><label for="push-morning">Morning time</label><select id="push-morning">'+mo+'</select></div>':'')+'</div>'+
+        (stepOn?'<div class="f"><label for="push-morning">Morning time</label><select id="push-morning">'+mo+'</select></div>'+
+          '<div class="f"><label class="check"><input type="checkbox" id="push-nudge"'+(pr.nudge!==false?' checked':'')+'> If it’s not done a few hours later, remind me once more</label></div>':'')+'</div>'+
+        reviewBlockHTML(pr)+
         '<div class="f-acts"><button class="btn2" data-a="push-test">Send a test</button><button class="btn2" data-a="push-off">Turn off</button></div>';
     }else{
       s='Off';
@@ -5504,6 +5529,9 @@ document.addEventListener('change',function(e){
   var t=e.target;if(!t)return;
   if(t.id==='push-time')pushChange({evening:t.value});
   else if(t.id==='push-weekly')pushChange({weekly_on:!!t.checked});
+  else if(t.id==='push-nudge')pushChange({nudge_on:!!t.checked});
+  else if(t.id==='push-rday')pushChange({review_day:+t.value});
+  else if(t.id==='push-rtime')pushChange({review_time:t.value});
   else if(t.id==='push-step')pushChange({step_on:!!t.checked});
   else if(t.id==='push-morning')pushChange({morning:t.value});
   else if(t.id==='plan-when')U.planWhen=t.value;
@@ -6107,6 +6135,87 @@ function workingHTML(){
   if(drift.length)h+='<div class="wk-drift">'+drift.slice(0,3).map(function(g){
     return '<button class="wk-d" data-a="fm-step" data-id="'+g.id+'" style="--c:'+idColor(g.category)+'"><b>'+esc(g.name)+'</b><span>Quiet '+Math.floor((Date.now()-lastMove(g))/DAY)+' days · make the next step smaller</span></button>';}).join('')+'</div>';
   return h+'</div>';
+}
+
+
+/* ================= 5.6: more reminders ================= */
+var DAYS=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+function reviewBlockHTML(pr){
+  var on=pr.weekly!==false,rd=pr.rday!=null?+pr.rday:0,rt=pr.rtime||'18:00',to='';
+  for(var m=7*60;m<=21*60;m+=60){var hm=('0'+Math.floor(m/60)).slice(-2)+':00';to+='<option value="'+hm+'"'+(hm===rt?' selected':'')+'>'+timeLabel(hm)+'</option>';}
+  return '<div class="push-blk"><div class="push-h">Weekly check-in</div><p class="sub" style="margin:0 0 12px;">When your check-in is due. Miss it, and you get one more the next day. Nothing comes if you’ve already done it.</p>'+
+    '<div class="f"><label class="check"><input type="checkbox" id="push-weekly"'+(on?' checked':'')+'> Remind me when my check-in is due</label></div>'+
+    (on?'<div class="f push-two"><div><label for="push-rday">Day</label><select id="push-rday">'+
+      DAYS.map(function(d,i){return '<option value="'+i+'"'+(i===rd?' selected':'')+'>'+d+'</option>';}).join('')+'</select></div>'+
+      '<div><label for="push-rtime">Time</label><select id="push-rtime">'+to+'</select></div></div>':'')+'</div>';
+}
+/* the check-in reminder opens the check-in */
+(function(){
+  var prev=goFromLink;
+  goFromLink=function(go){
+    if(go==='review'){U.reviewKept={};U.rvStep=1;U.rvBench={};U.rvWhy=null;showPanel('review');renderReview();return;}
+    prev(go);
+  };
+})();
+
+/* ================= 5.7: what's new ================= */
+/* Newest first. Each update adds an entry here; the popup shows it once per device. */
+var RELEASES=[
+  {v:'5.7',items:['<b>What’s new.</b> After each update, this screen shows what changed, once on each device. It’s always here in Settings → What’s new.']},
+  {v:'5.6',items:[
+    '<b>“Still time today.”</b> If your planned step isn’t done a few hours after its notification, one more reminder. Tap it to start the timer.',
+    '<b>Weekly check-in reminder.</b> On the day and time you pick (Sunday 6 pm to start), when it’s due. One more the next day if you miss it.',
+    'Each has its own switch in Settings → Reminders.']},
+  {v:'5.5',items:[
+    '<b>Start.</b> Tap Start on today’s step for a 2, 10 or 25 minute timer. When it ends, the vote is logged for you. The morning notification opens straight into it.',
+    '<b>Is it working?</b> A new card on Journey: votes per week, planned steps done, focus time and quests drifting. The check-in shows them too.',
+    'Points now match on every device.']},
+  {v:'5.4',items:[
+    '<b>Your step as a notification</b> the next day, at the time you pick when you plan it.',
+    '<b>Text Size.</b> Quest Board follows your iPhone’s text size setting.',
+    'Ideas for you moved into + Add quest, and the design is more consistent throughout.']},
+  {v:'5.3',items:[
+    '<b>Start here.</b> Today opens with one quest and one small step.',
+    '<b>Votes earn points:</b> 5 for the first vote on each quest each day.',
+    'Close-outs can count as votes, the streak forgives one missed day a week, and Redeem shows only on rewards you’re chasing.']},
+  {v:'5.2',items:['What you’re typing stays in view above the keyboard, everywhere in the app.']},
+  {v:'5.1',items:['Changes show up on your other devices within seconds.','Forgot password, and evening reminders on your phone.']},
+  {v:'5.0',items:['Your board lives in the cloud (Supabase) instead of the Google Sheet.']}
+];
+var SEEN_KEY='quest-board-seen-version';
+function verNum(v){var p=String(v||'0').split('.');return (+p[0]||0)*1000+(+p[1]||0);}
+function releaseHTML(r,open){
+  return '<details class="rel"'+(open?' open':'')+'><summary>Version '+esc(r.v)+'</summary><ul>'+
+    r.items.map(function(x){return '<li>'+x+'</li>';}).join('')+'</ul></details>';
+}
+function renderNewsSection(){
+  var b=document.getElementById('news-body'),s=document.getElementById('sum-news');
+  if(s)s.textContent=APP_VERSION;
+  if(b&&!b.innerHTML)b.innerHTML=RELEASES.map(function(r,i){return releaseHTML(r,i===0);}).join('');
+}
+function newsBlocked(){
+  var m=document.getElementById('modal'),f=document.getElementById('focus');
+  return (m&&!m.classList.contains('hide'))||(f&&!f.classList.contains('hide'))||document.body.classList.contains('typing')||
+    (document.getElementById('rsheet')&&document.getElementById('rsheet').classList.contains('on'))||U.tab==='review';
+}
+function whatsNew(){
+  var seen='';try{seen=localStorage.getItem(SEEN_KEY)||'';}catch(e){}
+  var mark=function(){try{localStorage.setItem(SEEN_KEY,APP_VERSION);}catch(e){}};
+  if(seen===APP_VERSION)return;
+  /* a brand-new device has nothing to compare with: no popup, just remember the version */
+  if(!seen&&!connected()&&!(S.log&&S.log.length)&&!(S.journal&&S.journal.length)){mark();return;}
+  var news=RELEASES.filter(function(r){return verNum(r.v)>verNum(seen||'5.4');});
+  if(!news.length){mark();return;}
+  var tries=0;
+  (function show(){
+    if(newsBlocked()&&tries++<120){setTimeout(show,1000);return;}   /* wait until whatever is open is closed */
+    mark();
+    var html='<div class="news">'+news.map(function(r,i){
+      return i===0?'<ul class="news-now">'+r.items.map(function(x){return '<li>'+x+'</li>';}).join('')+'</ul>':releaseHTML(r,false);
+    }).join('')+(news.length>1?'':'')+'</div>';
+    openModal('What’s new in '+APP_VERSION,'',[{label:'Got it',style:'pri'},{label:'All updates',style:'ghost',run:function(){
+      openSettings();var d=document.getElementById('sect-news');if(d){d.open=true;setTimeout(function(){d.scrollIntoView({block:'start',behavior:'smooth'});},350);}}}],{html:html});
+  })();
 }
 
 /* ---------- focus cards ----------
@@ -6864,7 +6973,7 @@ var PANELS={
   caseid:  function(){renderCase();},
   month:   function(){renderMonth();},
   ideas:   function(){renderIdeas();},
-  profile: function(){renderProfile();renderSheetSection();renderPushSection();renderCatEditor();renderStyles();renderLogos();
+  profile: function(){renderProfile();renderSheetSection();renderPushSection();renderNewsSection();renderCatEditor();renderStyles();renderLogos();
                       renderPalettes();renderSummaries();}
 };
 var STALE={};
@@ -7736,7 +7845,7 @@ function rewardHint(){
    queues the differences in Q.outbox. sync() sends the queue, then pulls
    the sheet back so hand edits made in the sheet show up here too.
    ===================================================================== */
-var APP_VERSION='5.5';
+var APP_VERSION='5.7';
 var NEED_CONNECTOR=4;
 var SYNC_KEY='quest-board-sync';
 var SYNC_SETTINGS=['plan','plans','effortFrom','focusMax','rate','step','diffCurve','lastReview','reviewSnooze','reviewsDone','identities','coolDays','letGo','ideasHidden'];
@@ -8591,6 +8700,7 @@ window.addEventListener('resize',measureWallet);
   renderAll();
   readAuthHash();
   if(!newDeviceCheck())welcome53();
+  setTimeout(whatsNew,900);
   if(connected())sync();
   pushKeepTz();
   registerOffline();
